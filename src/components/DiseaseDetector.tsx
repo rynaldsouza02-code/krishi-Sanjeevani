@@ -40,6 +40,15 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const speechSessionRef = useRef<number>(0);
+
+  const cancelSpeech = () => {
+    speechSessionRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+  };
 
   // Load custom Gemini API key from localStorage on mount
   useEffect(() => {
@@ -57,7 +66,17 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     if (selectedSampleId && !customImage && !diagnosis) {
       handleScan(selectedSampleId);
     }
+    return () => {
+      cancelSpeech();
+    };
   }, []);
+
+  // Automatically switch active reading voice when Navbar language button changes
+  useEffect(() => {
+    if (isSpeaking) {
+      speakDiagnosis(language);
+    }
+  }, [language]);
 
   const saveApiKey = () => {
     const trimmed = tempApiKey.trim();
@@ -102,10 +121,7 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     setDiagnosis(null);
 
     // Stop ongoing speech synthesis
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
+    cancelSpeech();
 
     // Client-side Canvas Foliage Feature Extraction & Validation
     let clientValidation: FoliageValidationResult = {
@@ -336,46 +352,118 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     handleScan(DISEASE_DATABASE[0].id, undefined, null);
   };
 
-  // Text-to-Speech audio advisory in Kannada or English
-  const speakDiagnosis = () => {
+  // Text-to-Speech audio advisory in Kannada or English (tracks Navbar language switch)
+  const speakDiagnosis = (langOverride?: "en" | "kn") => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+    const targetLang = langOverride || language;
+
+    if (isSpeaking && !langOverride) {
+      cancelSpeech();
       return;
     }
 
     if (!diagnosis || !diagnosis.disease) return;
 
     const d = diagnosis.disease;
-    let textToSpeak = "";
+    const chunks: string[] = [];
 
-    if (language === "kn") {
+    if (targetLang === "kn") {
       const plant = diagnosis.detectedPlantKannada || d.cropKannadaName || d.cropName;
       const diseaseName = diagnosis.detectedDiseaseKannada || d.kannadaName || d.diseaseName;
       const organic = (d.organicTreatmentKannada || d.organicTreatment)[0] || "";
       const chemical = (d.chemicalTreatmentKannada || d.chemicalTreatment)[0] || "";
 
-      textToSpeak = `ಪತ್ತೆಯಾದ ಬೆಳೆ: ${plant}. ಗುರುತಿಸಲಾದ ರೋಗ: ${diseaseName}. ಸಮ್ಮತಿ ಶೇಕಡಾ: ${diagnosis.simulatedConfidence} ಪ್ರತಿಶತ. ಸಾವಯವ ಪರಿಹಾರ: ${organic}. ರಾಸಾಯನಿಕ ಪರಿಹಾರ: ${chemical}.`;
+      chunks.push(`ಪತ್ತೆಯಾದ ಬೆಳೆ: ${plant}.`);
+      chunks.push(`ಗುರುತಿಸಲಾದ ರೋಗ: ${diseaseName}.`);
+      chunks.push(`ಸಮ್ಮತಿ ಶೇಕಡಾ: ${diagnosis.simulatedConfidence} ಪ್ರತಿಶತ.`);
+      if (organic) chunks.push(`ಸಾವಯವ ಪರಿಹಾರ: ${organic}.`);
+      if (chemical) chunks.push(`ರಾಸಾಯನಿಕ ಪರಿಹಾರ: ${chemical}.`);
     } else {
       const plant = diagnosis.detectedPlantName || d.cropName;
       const diseaseName = diagnosis.detectedDiseaseName || d.diseaseName;
       const organic = d.organicTreatment[0] || "";
       const chemical = d.chemicalTreatment[0] || "";
 
-      textToSpeak = `Identified Crop: ${plant}. Detected Disease: ${diseaseName}. Diagnostic Confidence: ${diagnosis.simulatedConfidence} percent. Recommended organic treatment: ${organic}. Chemical control: ${chemical}.`;
+      chunks.push(`Identified Crop: ${plant}.`);
+      chunks.push(`Detected Disease: ${diseaseName}.`);
+      chunks.push(`Diagnostic Confidence: ${diagnosis.simulatedConfidence} percent.`);
+      if (organic) chunks.push(`Recommended organic treatment: ${organic}.`);
+      if (chemical) chunks.push(`Chemical control: ${chemical}.`);
     }
 
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = language === "kn" ? "kn-IN" : "en-IN";
-    utterance.rate = 0.95;
-
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-
+    speechSessionRef.current += 1;
+    const sessionId = speechSessionRef.current;
+    window.speechSynthesis.cancel();
     setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+
+    const pickVoice = (langCode: "kn" | "en"): SpeechSynthesisVoice | null => {
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices.length) return null;
+      if (langCode === "kn") {
+        return (
+          voices.find((v) => v.lang.toLowerCase() === "kn-in") ||
+          voices.find((v) => v.lang.toLowerCase().startsWith("kn")) ||
+          voices.find((v) => v.name.toLowerCase().includes("kannada")) ||
+          null
+        );
+      }
+      return (
+        voices.find((v) => v.lang.toLowerCase() === "en-in") ||
+        voices.find((v) => v.lang.toLowerCase().startsWith("en-")) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith("en")) ||
+        null
+      );
+    };
+
+    const speakChunk = (idx: number) => {
+      if (sessionId !== speechSessionRef.current) return;
+      if (idx >= chunks.length) {
+        setIsSpeaking(false);
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(chunks[idx]);
+      utterance.lang = targetLang === "kn" ? "kn-IN" : "en-IN";
+      utterance.rate = 0.95;
+
+      const matchedVoice = pickVoice(targetLang);
+      if (matchedVoice) {
+        utterance.voice = matchedVoice;
+      }
+
+      utterance.onend = () => {
+        if (sessionId !== speechSessionRef.current) return;
+        speakChunk(idx + 1);
+      };
+
+      utterance.onerror = () => {
+        if (sessionId !== speechSessionRef.current) return;
+        setIsSpeaking(false);
+      };
+
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      window.speechSynthesis.speak(utterance);
+    };
+
+    // Delay slightly after cancel() so Chromium does not drop the new utterance
+    setTimeout(() => {
+      if (sessionId !== speechSessionRef.current) return;
+      if (window.speechSynthesis.getVoices().length === 0) {
+        let started = false;
+        const begin = () => {
+          if (started || sessionId !== speechSessionRef.current) return;
+          started = true;
+          speakChunk(0);
+        };
+        window.speechSynthesis.onvoiceschanged = begin;
+        setTimeout(begin, 150);
+      } else {
+        speakChunk(0);
+      }
+    }, 60);
   };
 
   const activeDisease = diagnosis?.disease;
@@ -812,7 +900,7 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
                   <div className="flex items-center gap-2">
                     {/* Audio TTS Advisory Button */}
                     <button
-                      onClick={speakDiagnosis}
+                      onClick={() => speakDiagnosis()}
                       className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
                       title={language === "kn" ? "ರೋಗ ಮಾಹಿತಿ ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ" : "Listen to diagnosis via audio"}
                     >
