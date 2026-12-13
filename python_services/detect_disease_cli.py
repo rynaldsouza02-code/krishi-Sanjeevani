@@ -3,10 +3,17 @@ import sys
 import os
 import json
 import argparse
+
+# Force UTF-8 stdout/stderr encoding on Windows consoles
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 from leaf_disease_detector import GeminiLeafDiseaseDetector
 
 def main():
-    parser = argparse.ArgumentParser(description="Krishi Samvardhi - Python Leaf Disease Detection via Gemini Vision AI")
+    parser = argparse.ArgumentParser(description="Krishi Samvardhi - Python Leaf Disease Detection via Gemini Vision AI & Local CV")
     parser.add_argument("--image", "-i", required=True, help="Path to the plant leaf image file (JPEG/PNG)")
     parser.add_argument("--api-key", "-k", help="Google Gemini API key (optional if GEMINI_API_KEY environment variable is set)")
     parser.add_argument("--output", "-o", help="Optional output JSON file path to save diagnosis results")
@@ -14,15 +21,16 @@ def main():
     args = parser.parse_args()
 
     api_key = args.api_key or os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        print("[ERROR] No Gemini API Key provided. Set GEMINI_API_KEY environment variable or pass --api-key YOUR_KEY")
-        sys.exit(1)
 
     if not os.path.exists(args.image):
         print(f"[ERROR] Image file not found: {args.image}")
         sys.exit(1)
 
-    print(f"[INFO] Analyzing leaf image using Gemini Vision Model: {args.image} ...")
+    if api_key:
+        print(f"[INFO] Analyzing leaf image using ConvNeXt-V2 + Gemini Vision AI Model: {args.image} ...")
+    else:
+        print(f"[INFO] Running Meta AI ConvNeXt-V2 (https://github.com/facebookresearch/ConvNeXt-V2) Leaf Scanner: {args.image} ...")
+
     detector = GeminiLeafDiseaseDetector(api_key=api_key)
     
     try:

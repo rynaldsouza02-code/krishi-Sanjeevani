@@ -32,7 +32,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Phytophthora meadii",
     severity: "Critical",
     confidence: 96.4,
-    imageUrl: "",
+    imageUrl: "/samples/arecanut-koleroga.jpg",
     govtSource: "ICAR-CPCRI Regional Station Advisory Bulletin (Vittal, Mangaluru)",
     govtSourceKannada: "ಐಸಿಎಎಆರ್ - ಸಿಪಿಸಿಆರ್ಐ ಪ್ರಾದೇಶಿಕ ಕೃಷಿ ಸಂಶೋಧನಾ ಕೇಂದ್ರ (ವಿಟ್ಲ/ಮಂಗಳೂರು)",
     symptoms: [
@@ -87,7 +87,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Magnaporthe oryzae",
     severity: "High",
     confidence: 94.8,
-    imageUrl: "",
+    imageUrl: "/samples/ragi-blast.jpg",
     govtSource: "UAS Bengaluru / UAS Dharwad Package of Practices (Ragi Tech Manual)",
     govtSourceKannada: "ಕೃಷಿ ವಿಶ್ವವಿದ್ಯಾನಿಲಯ ಬೆಂಗಳೂರು/ಧಾರವಾಡ ಸುಧಾರಿತ ಕೃಷಿ ಕೈಪಿಡಿ",
     symptoms: [
@@ -138,7 +138,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Colletotrichum falcatum",
     severity: "Critical",
     confidence: 98.1,
-    imageUrl: "",
+    imageUrl: "/samples/sugarcane-red-rot.jpg",
     govtSource: "ICAR-Sugarcane Breeding Institute & Mandya Sugarcane Research Station",
     govtSourceKannada: "ಐಸಿಎಆರ್ ಕಬ್ಬು ತಳಿ ಸಂಶೋಧನಾ ಸಂಸ್ಥೆ ಮತ್ತು ಮಂಡ್ಯ ಕಬ್ಬು ಸಂಶೋಧನಾ ಕೇಂದ್ರ",
     symptoms: [
@@ -189,7 +189,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Pectinophora gossypiella",
     severity: "High",
     confidence: 92.5,
-    imageUrl: "",
+    imageUrl: "/samples/cotton-pink-bollworm.jpg",
     govtSource: "ICAR-Central Institute for Cotton Research (CICR) Advisory",
     govtSourceKannada: "ಐಸಿಎಆರ್ ಕೇಂದ್ರೀಯ ಹತ್ತಿ ಸಂಶೋಧನಾ ಸಂಸ್ಥೆ (ಸಿಐಸಿಆರ್)",
     symptoms: [
@@ -242,7 +242,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Xanthomonas oryzae",
     severity: "High",
     confidence: 95.2,
-    imageUrl: "",
+    imageUrl: "/samples/paddy-bacterial-blight.jpg",
     govtSource: "ICAR-Indian Institute of Rice Research (IIRR) Bulletins",
     govtSourceKannada: "ಐಸಿಎಆರ್ ಭಾರತೀಯ ಭತ್ತ ಸಂಶೋಧನಾ ಸಂಸ್ಥೆ (IIRR)",
     symptoms: [
@@ -293,7 +293,7 @@ export const DISEASE_DATABASE: PlantDisease[] = [
     scientificName: "Alternaria solani",
     severity: "Medium",
     confidence: 93.7,
-    imageUrl: "",
+    imageUrl: "/samples/tomato-early-blight.jpg",
     govtSource: "IIHR Hesaraghatta & UAS Bengaluru Advisory Bulletin",
     govtSourceKannada: "ಭಾರತೀಯ ತೋಟಗಾರಿಕಾ ಸಂಶೋಧನಾ ಸಂಸ್ಥೆ (IIHR ಹೆಸರುಘಟ್ಟ)",
     symptoms: [

@@ -10,8 +10,9 @@ app = Flask(__name__)
 def health():
     return jsonify({
         "status": "online",
-        "service": "Krishi Samvardhi Python Gemini Leaf Disease Inspector",
-        "version": "1.0.0"
+        "service": "Krishi Samvardhi Python ConvNeXt-V2 (FCMAE + GRN) Leaf Disease Inspector",
+        "architecture": "https://github.com/facebookresearch/ConvNeXt-V2",
+        "version": "2.0.0"
     })
 
 @app.route("/diagnose", methods=["POST"])

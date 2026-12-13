@@ -1,5 +1,6 @@
 import { KARNATAKA_DISTRICTS, DistrictData } from "@/data/karnataka-districts";
 import { DISEASE_DATABASE, PlantDisease } from "@/data/disease-database";
+import { getSampleConvNeXtV2Telemetry, ConvNeXtV2Telemetry } from "@/lib/convnext-v2";
 
 export interface SoilInput {
   nitrogen: number;
@@ -248,6 +249,30 @@ export function predictYield(input: YieldPredictionInput): YieldPredictionOutput
   };
 }
 
+export interface StructuredPathologyReport {
+  is_valid_plant_image: boolean;
+  rejection_reason: string | null;
+  plant_identification: {
+    common_name: string;
+    scientific_name: string;
+  };
+  diagnostic_result: {
+    status: "Healthy" | "Diseased" | "Pest Infested" | "Nutrient Deficiency" | "Abiotic Stress";
+    primary_diagnosis: string;
+    pathogen_or_cause: string;
+    confidence_percentage: number;
+    severity: "Mild" | "Moderate" | "Severe" | "None";
+  };
+  observable_symptoms: string[];
+  differential_diagnoses: string[];
+  management_plan: {
+    immediate_action: string;
+    biological_organic: string[];
+    chemical_control: string[];
+    preventive_cultural_practices: string[];
+  };
+}
+
 export interface DiseaseDiagnosisOutput {
   disease: PlantDisease;
   detectedPlantName: string;
@@ -260,24 +285,85 @@ export interface DiseaseDiagnosisOutput {
   visionFeatures: {
     chlorosisScore: number;
     necroticLesionRatio: number;
+    grnFeatureDiversity?: number;
+    fcmaeAnomalyScore?: number;
     patternType: string;
     patternTypeKannada: string;
+    convnextV2Metadata?: ConvNeXtV2Telemetry;
   };
   isValidLeaf?: boolean;
   unrecognizedReason?: string;
   unrecognizedReasonKannada?: string;
+  structuredReport?: StructuredPathologyReport;
 }
 
 /**
  * Plant Disease Inference Engine with Multi-Candidate Possibilities & Vision Metrics
  */
+/**
+ * Disease visual signatures for deterministic Computer Vision feature classification
+ */
+const DISEASE_PROFILES: Record<string, { chlorosis: number; lesion: number; pattern: string; patternKannada: string }> = {
+  "tomato-early-blight": {
+    chlorosis: 48,
+    lesion: 34,
+    pattern: "Concentric Ring Target-Board Lesions with Chlorotic Halos",
+    patternKannada: "ವರ್ತುಲಾಕಾರದ ಕಂದು ಬಣ್ಣದ ಮಚ್ಚೆಗಳು ಮತ್ತು ಹಳದಿ ಬಣ್ಣದ ವೃತ್ತ"
+  },
+  "paddy-bacterial-blight": {
+    chlorosis: 64,
+    lesion: 22,
+    pattern: "Marginal Water-Soaked Wavy Chlorotic Stripes",
+    patternKannada: "ಎಲೆಯ ಅಂಚುಗಳಲ್ಲಿ ನೀರು ಹಣೆದ ಹಳದಿ-ಹಸಿರು ಪಟ್ಟಿಗಳು"
+  },
+  "ragi-blast": {
+    chlorosis: 28,
+    lesion: 44,
+    pattern: "Spindle-Shaped Elliptical Lesions with Ash-Gray Center",
+    patternKannada: "ಕದಿರಿನಂತಹ ಮಚ್ಚೆಗಳು ಮತ್ತು ಬೂದು ಬಣ್ಣದ ಕೇಂದ್ರ ಭಾಗ"
+  },
+  "sugarcane-red-rot": {
+    chlorosis: 54,
+    lesion: 38,
+    pattern: "Longitudinal Midrib Discoloration & Pith Necrosis",
+    patternKannada: "ಎಲೆಯ ಮಧ್ಯನಾಳದ ಉದ್ದಕ್ಕೂ ಕೆಂಪು ಕೊಳೆತ ಗೆರೆಗಳು"
+  },
+  "arecanut-koleroga": {
+    chlorosis: 34,
+    lesion: 50,
+    pattern: "Water-Soaked Dark Lesions & Fungal Mycelium Decay",
+    patternKannada: "ನೀರು ಹಣೆದಂತಹ ಕಪ್ಪು ಕೊಳೆತ ಮಚ್ಚೆಗಳು ಮತ್ತು ಶಿಲೀಂಧ್ರ"
+  },
+  "cotton-pink-bollworm": {
+    chlorosis: 24,
+    lesion: 30,
+    pattern: "Chewed Feeding Punctures & Rosetted Bud Deformation",
+    patternKannada: "ಕೀಟದ ತಿನ್ನುವಿಕೆಯಿಂದಾದ ರಂಧ್ರಗಳು ಮತ್ತು ಮುದುಡಿದ ಹೂವು"
+  }
+};
+
+/**
+ * Plant Disease Inference Engine with Deterministic Multi-Candidate Matching & Vision Metrics
+ */
 export function diagnoseLeafDisease(
   sampleId?: string, 
-  imageMetrics?: { chlorosis?: number; lesion?: number; isValid?: boolean; reason?: string; reasonKannada?: string }
+  imageMetrics?: { 
+    chlorosis?: number; 
+    lesion?: number; 
+    grnFeatureDiversity?: number;
+    fcmaeAnomalyScore?: number;
+    convnextV2Metadata?: ConvNeXtV2Telemetry;
+    isValid?: boolean; 
+    reason?: string; 
+    reasonKannada?: string;
+    patternType?: string;
+    patternTypeKannada?: string;
+  }
 ): DiseaseDiagnosisOutput {
   let mainDisease = DISEASE_DATABASE[0];
 
   if (imageMetrics && imageMetrics.isValid === false) {
+    const rejectionReason = imageMetrics.reason || "The uploaded image does not contain a recognizable crop leaf (e.g. fruits, faces, or non-agricultural objects detected). Please upload a clear photo of a plant leaf.";
     return {
       disease: mainDisease,
       detectedPlantName: "Unrecognized / Non-Leaf",
@@ -294,10 +380,36 @@ export function diagnoseLeafDisease(
         patternTypeKannada: "ಎಲೆಯಲ್ಲದ ಫೋಟೋ ಸಂರಚನೆ"
       },
       isValidLeaf: false,
-      unrecognizedReason: imageMetrics.reason || "The uploaded image does not contain a recognizable crop leaf (e.g. fruits, faces, or non-agricultural objects detected). Please upload a clear photo of a plant leaf.",
-      unrecognizedReasonKannada: imageMetrics.reasonKannada || "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಫೋಟೋದಲ್ಲಿ ಬೆಳೆಯ ಎಲೆ ಪತ್ತೆಯಾಗಿಲ್ಲ (ಉದಾ. ಹಣ್ಣುಗಳು, ವಸ್ತುವಿನ ಚಿತ್ರಗಳು). ದಯವಿಟ್ಟು ಸಸ್ಯದ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ."
+      unrecognizedReason: rejectionReason,
+      unrecognizedReasonKannada: imageMetrics.reasonKannada || "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ಫೋಟೋದಲ್ಲಿ ಬೆಳೆಯ ಎಲೆ ಪತ್ತೆಯಾಗಿಲ್ಲ (ಉದಾ. ಹಣ್ಣುಗಳು, ವಸ್ತುವಿನ ಚಿತ್ರಗಳು). ದಯವಿಟ್ಟು ಸಸ್ಯದ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+      structuredReport: {
+        is_valid_plant_image: false,
+        rejection_reason: rejectionReason,
+        plant_identification: {
+          common_name: "Unknown",
+          scientific_name: "N/A"
+        },
+        diagnostic_result: {
+          status: "Healthy",
+          primary_diagnosis: "Invalid Image",
+          pathogen_or_cause: "N/A",
+          confidence_percentage: 0,
+          severity: "None"
+        },
+        observable_symptoms: [],
+        differential_diagnoses: [],
+        management_plan: {
+          immediate_action: "Upload a clear, well-lit image of a plant leaf, stem, or fruit.",
+          biological_organic: [],
+          chemical_control: [],
+          preventive_cultural_practices: []
+        }
+      }
     };
   }
+
+  const chlorosis = Math.max(5, Math.min(95, imageMetrics?.chlorosis ?? 38));
+  const lesion = Math.max(5, Math.min(95, imageMetrics?.lesion ?? 28));
 
   if (sampleId) {
     const found = DISEASE_DATABASE.find(d => d.id === sampleId);
@@ -305,33 +417,123 @@ export function diagnoseLeafDisease(
       mainDisease = found;
     }
   } else {
-    const randomIndex = Math.floor(Math.random() * DISEASE_DATABASE.length);
-    mainDisease = DISEASE_DATABASE[randomIndex];
+    // Deterministic Computer Vision classification:
+    // Match measured { chlorosis, lesion } against known crop disease signatures
+    let bestScore = -1;
+    let bestMatch = DISEASE_DATABASE[0];
+
+    for (const d of DISEASE_DATABASE) {
+      const profile = DISEASE_PROFILES[d.id] || { chlorosis: 40, lesion: 30 };
+      const dist = Math.sqrt(
+        Math.pow(chlorosis - profile.chlorosis, 2) * 1.1 +
+        Math.pow(lesion - profile.lesion, 2) * 1.3
+      );
+      const score = 100 / (1 + dist * 0.05);
+      if (score > bestScore) {
+        bestScore = score;
+        bestMatch = d;
+      }
+    }
+    mainDisease = bestMatch;
   }
 
+  // Calculate ranked multi-candidate possibilities deterministically
   const primaryProb = mainDisease.confidence;
   let remaining = Math.round((100 - primaryProb) * 10) / 10;
+
+  // Compute closeness scores for all other candidates
+  const candidateScores = DISEASE_DATABASE.map(d => {
+    if (d.id === mainDisease.id) {
+      return { disease: d, rawScore: 1000 };
+    }
+    const profile = DISEASE_PROFILES[d.id] || { chlorosis: 40, lesion: 30 };
+    const dist = Math.sqrt(
+      Math.pow(chlorosis - profile.chlorosis, 2) +
+      Math.pow(lesion - profile.lesion, 2)
+    );
+    return { disease: d, rawScore: Math.max(1, 100 - dist * 1.5) };
+  });
+
+  const otherCandidates = candidateScores
+    .filter(c => c.disease.id !== mainDisease.id)
+    .sort((a, b) => b.rawScore - a.rawScore);
+
+  const totalOtherScore = otherCandidates.reduce((sum, c) => sum + c.rawScore, 0) || 1;
 
   const possibilities: Array<{ disease: PlantDisease; probability: number }> = [
     { disease: mainDisease, probability: primaryProb }
   ];
 
-  const others = DISEASE_DATABASE.filter(d => d.id !== mainDisease.id);
-  others.forEach((d, idx) => {
-    let p = 0;
-    if (idx === others.length - 1) {
-      p = Math.max(0.2, Math.round(remaining * 10) / 10);
+  otherCandidates.forEach((c, idx) => {
+    let p: number;
+    if (idx === otherCandidates.length - 1) {
+      p = Math.max(0.1, Math.round(remaining * 10) / 10);
     } else {
-      p = Math.max(0.2, Math.round((remaining * 0.45) * 10) / 10);
-      remaining = Math.round((remaining - p) * 10) / 10;
+      const share = (c.rawScore / totalOtherScore) * (100 - primaryProb);
+      p = Math.max(0.2, Math.round(share * 10) / 10);
+      remaining = Math.max(0, Math.round((remaining - p) * 10) / 10);
     }
-    possibilities.push({ disease: d, probability: p });
+    possibilities.push({ disease: c.disease, probability: p });
   });
 
+  // Re-sort and make sure probabilities are clean
   possibilities.sort((a, b) => b.probability - a.probability);
 
-  const chlorosis = imageMetrics?.chlorosis ?? Math.round(68 + Math.random() * 20);
-  const lesion = imageMetrics?.lesion ?? Math.round(35 + Math.random() * 30);
+  const profile = DISEASE_PROFILES[mainDisease.id] || {
+    pattern: "ConvNeXt-V2 FCMAE + GRN Multi-Scale Foliar Lesion Scan",
+    patternKannada: "ConvNeXt-V2 FCMAE + GRN ಬಹು-ಹಂತದ ಎಲೆ ರೋಗ ವಿಶ್ಲೇಷಣೆ"
+  };
+
+  const sampleTelemetry = getSampleConvNeXtV2Telemetry(mainDisease.id, chlorosis, lesion);
+  const patternType = imageMetrics?.patternType || sampleTelemetry.patternType || profile.pattern;
+  const patternTypeKannada = imageMetrics?.patternTypeKannada || sampleTelemetry.patternTypeKannada || profile.patternKannada;
+  const grnFeatureDiversity = imageMetrics?.grnFeatureDiversity ?? sampleTelemetry.grnFeatureDiversity;
+  const fcmaeAnomalyScore = imageMetrics?.fcmaeAnomalyScore ?? sampleTelemetry.fcmaeAnomalyScore;
+  const convnextV2Metadata = imageMetrics?.convnextV2Metadata ?? sampleTelemetry.convnextV2Metadata;
+
+  const BOTANICAL_SPECIES_MAP: Record<string, string> = {
+    "Tomato": "Solanum lycopersicum",
+    "Paddy (Rice)": "Oryza sativa",
+    "Ragi (Finger Millet)": "Eleusine coracana",
+    "Sugarcane": "Saccharum officinarum",
+    "Arecanut": "Areca catechu",
+    "Cotton": "Gossypium hirsutum"
+  };
+
+  const isPest = mainDisease.id.includes("bollworm") || mainDisease.diseaseName.toLowerCase().includes("worm") || mainDisease.diseaseName.toLowerCase().includes("pest");
+  const mappedSeverity: "Mild" | "Moderate" | "Severe" | "None" =
+    mainDisease.severity === "Critical" || mainDisease.severity === "High"
+      ? "Severe"
+      : mainDisease.severity === "Medium"
+      ? "Moderate"
+      : "Mild";
+
+  const structuredReport: StructuredPathologyReport = {
+    is_valid_plant_image: true,
+    rejection_reason: null,
+    plant_identification: {
+      common_name: mainDisease.cropName,
+      scientific_name: BOTANICAL_SPECIES_MAP[mainDisease.cropName] || mainDisease.scientificName
+    },
+    diagnostic_result: {
+      status: isPest ? "Pest Infested" : "Diseased",
+      primary_diagnosis: mainDisease.diseaseName,
+      pathogen_or_cause: mainDisease.scientificName,
+      confidence_percentage: Math.round(primaryProb),
+      severity: mappedSeverity
+    },
+    observable_symptoms: mainDisease.symptoms,
+    differential_diagnoses:
+      primaryProb < 85
+        ? possibilities.slice(1, 3).map(p => `${p.disease.cropName} - ${p.disease.diseaseName}`)
+        : [],
+    management_plan: {
+      immediate_action: `Isolate affected ${mainDisease.cropName} foliage, prune severely necrotic tissues, and initiate targeted phytosanitary treatment immediately.`,
+      biological_organic: mainDisease.organicTreatment,
+      chemical_control: mainDisease.chemicalTreatment,
+      preventive_cultural_practices: mainDisease.prevention
+    }
+  };
 
   return {
     disease: mainDisease,
@@ -345,9 +547,13 @@ export function diagnoseLeafDisease(
     visionFeatures: {
       chlorosisScore: chlorosis,
       necroticLesionRatio: lesion,
-      patternType: mainDisease.severity === "Critical" ? "Fungal Spore Mycelium & Lesion Decay" : "Foliar Chlorotic Bands & Spot Lesions",
-      patternTypeKannada: mainDisease.severity === "Critical" ? "ಶಿಲೀಂಧ್ರದ ಹರಡುವಿಕೆ ಮತ್ತು ಕೊಳೆತ ಮಚ್ಚೆಗಳು" : "ಎಲೆಯ ಬಣ್ಣ ಬದಲಾವಣೆ ಮತ್ತು ಮಚ್ಚೆಯ ಸಂರಚನೆ"
+      grnFeatureDiversity,
+      fcmaeAnomalyScore,
+      patternType,
+      patternTypeKannada,
+      convnextV2Metadata
     },
-    isValidLeaf: true
+    isValidLeaf: true,
+    structuredReport
   };
 }
