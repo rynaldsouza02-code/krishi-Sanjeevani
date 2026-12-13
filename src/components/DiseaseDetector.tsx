@@ -20,7 +20,6 @@ import {
 import { DISEASE_DATABASE, PlantDisease } from "@/data/disease-database";
 import { diagnoseLeafDisease, DiseaseDiagnosisOutput } from "@/lib/ml-engine";
 import { analyzeImageOnCanvas, FoliageValidationResult } from "@/lib/foliage-validator";
-import { speakSegments, stopSpeaking, SpeechSegment } from "@/lib/speech";
 import confetti from "canvas-confetti";
 
 interface DiseaseDetectorProps {
@@ -38,7 +37,6 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
   const [diagnosis, setDiagnosis] = useState<(DiseaseDiagnosisOutput & { isAiPowered?: boolean; aiEngine?: string }) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
-  const [voiceMode, setVoiceMode] = useState<"both" | "en" | "kn">("both");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -52,9 +50,6 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
         setTempApiKey(savedKey);
       }
     }
-    return () => {
-      stopSpeaking();
-    };
   }, []);
 
   // Run initial diagnosis on mount for default sample
@@ -62,9 +57,6 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     if (selectedSampleId && !customImage && !diagnosis) {
       handleScan(selectedSampleId);
     }
-    return () => {
-      stopSpeaking();
-    };
   }, []);
 
   const saveApiKey = () => {
@@ -110,8 +102,10 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     setDiagnosis(null);
 
     // Stop ongoing speech synthesis
-    stopSpeaking();
-    setIsSpeaking(false);
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+    }
 
     // Client-side Canvas Foliage Feature Extraction & Validation
     let clientValidation: FoliageValidationResult = {
@@ -342,77 +336,46 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     handleScan(DISEASE_DATABASE[0].id, undefined, null);
   };
 
-  // Bilingual Text-to-Speech audio advisory in English, Kannada, or Both (EN + KN)
-  const speakDiagnosis = (overrideMode?: "both" | "en" | "kn") => {
-    const mode = overrideMode || voiceMode;
+  // Text-to-Speech audio advisory in Kannada or English
+  const speakDiagnosis = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
 
-    if (isSpeaking && !overrideMode) {
-      stopSpeaking();
+    if (isSpeaking) {
+      window.speechSynthesis.cancel();
       setIsSpeaking(false);
       return;
     }
 
-    if (!diagnosis) return;
+    if (!diagnosis || !diagnosis.disease) return;
 
-    const segments: SpeechSegment[] = [];
+    const d = diagnosis.disease;
+    let textToSpeak = "";
 
-    if (diagnosis.isValidLeaf === false) {
-      const errEn =
-        diagnosis.unrecognizedReason ||
-        "Invalid or non-leaf image detected. Please upload a clear photo of an agricultural crop leaf.";
-      const errKn =
-        diagnosis.unrecognizedReasonKannada ||
-        "ಅನ್ವರ್ಗೀಕೃತ ಅಥವಾ ಎಲೆಯಲ್ಲದ ಫೋಟೋ ಪತ್ತೆಯಾಗಿದೆ. ದಯವಿಟ್ಟು ಕೃಷಿ ಬೆಳೆಯ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.";
+    if (language === "kn") {
+      const plant = diagnosis.detectedPlantKannada || d.cropKannadaName || d.cropName;
+      const diseaseName = diagnosis.detectedDiseaseKannada || d.kannadaName || d.diseaseName;
+      const organic = (d.organicTreatmentKannada || d.organicTreatment)[0] || "";
+      const chemical = (d.chemicalTreatmentKannada || d.chemicalTreatment)[0] || "";
 
-      if (mode === "en") {
-        segments.push({ text: errEn, lang: "en-IN" });
-      } else if (mode === "kn") {
-        segments.push({ text: errKn, lang: "kn-IN" });
-      } else if (language === "kn") {
-        segments.push({ text: errKn, lang: "kn-IN" });
-        segments.push({ text: errEn, lang: "en-IN" });
-      } else {
-        segments.push({ text: errEn, lang: "en-IN" });
-        segments.push({ text: errKn, lang: "kn-IN" });
-      }
-    } else if (diagnosis.disease) {
-      const d = diagnosis.disease;
-      const plantEn = diagnosis.detectedPlantName || d.cropName;
-      const diseaseEn = diagnosis.detectedDiseaseName || d.diseaseName;
-      const symptomEn = d.symptoms[0] || "";
-      const organicEn = d.organicTreatment[0] || "";
-      const chemicalEn = d.chemicalTreatment[0] || "";
+      textToSpeak = `ಪತ್ತೆಯಾದ ಬೆಳೆ: ${plant}. ಗುರುತಿಸಲಾದ ರೋಗ: ${diseaseName}. ಸಮ್ಮತಿ ಶೇಕಡಾ: ${diagnosis.simulatedConfidence} ಪ್ರತಿಶತ. ಸಾವಯವ ಪರಿಹಾರ: ${organic}. ರಾಸಾಯನಿಕ ಪರಿಹಾರ: ${chemical}.`;
+    } else {
+      const plant = diagnosis.detectedPlantName || d.cropName;
+      const diseaseName = diagnosis.detectedDiseaseName || d.diseaseName;
+      const organic = d.organicTreatment[0] || "";
+      const chemical = d.chemicalTreatment[0] || "";
 
-      const plantKn = diagnosis.detectedPlantKannada || d.cropKannadaName || d.cropName;
-      const diseaseKn = diagnosis.detectedDiseaseKannada || d.kannadaName || d.diseaseName;
-      const symptomKn = (d.symptomsKannada || d.symptoms)[0] || "";
-      const organicKn = (d.organicTreatmentKannada || d.organicTreatment)[0] || "";
-      const chemicalKn = (d.chemicalTreatmentKannada || d.chemicalTreatment)[0] || "";
-
-      const englishText = `English summary. Identified Crop: ${plantEn}. Detected Disease: ${diseaseEn}. Confidence: ${diagnosis.simulatedConfidence} percent. Key symptom: ${symptomEn}. Recommended organic treatment: ${organicEn}. Chemical control: ${chemicalEn}.`;
-      const kannadaText = `ಕನ್ನಡ ಸಾರಾಂಶ. ಪತ್ತೆಯಾದ ಬೆಳೆ: ${plantKn}. ಗುರುತಿಸಲಾದ ರೋಗ: ${diseaseKn}. ಸಮ್ಮತಿ ಶೇಕಡಾ: ${diagnosis.simulatedConfidence} ಪ್ರತಿಶತ. ಪ್ರಮುಖ ಲಕ್ಷಣ: ${symptomKn}. ಸಾವಯವ ಪರಿಹಾರ: ${organicKn}. ರಾಸಾಯನಿಕ ಪರಿಹಾರ: ${chemicalKn}.`;
-
-      if (mode === "en") {
-        segments.push({ text: englishText, lang: "en-IN" });
-      } else if (mode === "kn") {
-        segments.push({ text: kannadaText, lang: "kn-IN" });
-      } else if (language === "kn") {
-        segments.push({ text: kannadaText, lang: "kn-IN" });
-        segments.push({ text: englishText, lang: "en-IN" });
-      } else {
-        segments.push({ text: englishText, lang: "en-IN" });
-        segments.push({ text: kannadaText, lang: "kn-IN" });
-      }
+      textToSpeak = `Identified Crop: ${plant}. Detected Disease: ${diseaseName}. Diagnostic Confidence: ${diagnosis.simulatedConfidence} percent. Recommended organic treatment: ${organic}. Chemical control: ${chemical}.`;
     }
 
-    if (segments.length === 0) return;
+    const utterance = new SpeechSynthesisUtterance(textToSpeak);
+    utterance.lang = language === "kn" ? "kn-IN" : "en-IN";
+    utterance.rate = 0.95;
 
-    speakSegments(segments, {
-      rate: 0.95,
-      onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
-      onError: () => setIsSpeaking(false),
-    });
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
   };
 
   const activeDisease = diagnosis?.disease;
@@ -782,35 +745,16 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
               <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border-2 border-rose-300 dark:border-rose-800 shadow-xl space-y-6">
                 
                 {/* Invalid Image Error Alert */}
-                <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="w-6 h-6 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <h3 className="text-base font-extrabold text-rose-900 dark:text-white">
-                        {language === "kn" ? "ಅನ್ವರ್ಗೀಕೃತ / ಎಲೆಯಲ್ಲದ ಫೋಟೋ ಪತ್ತೆಯಾಗಿದೆ" : "Invalid / Non-Leaf Image Detected"}
-                      </h3>
-                      <p className="text-xs text-rose-800 dark:text-rose-200 font-semibold leading-relaxed">
-                        {language === "kn" ? diagnosis.unrecognizedReasonKannada : diagnosis.unrecognizedReason}
-                      </p>
-                    </div>
+                <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 flex items-start gap-3">
+                  <AlertTriangle className="w-6 h-6 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h3 className="text-base font-extrabold text-rose-900 dark:text-white">
+                      {language === "kn" ? "ಅನ್ವರ್ಗೀಕೃತ / ಎಲೆಯಲ್ಲದ ಫೋಟೋ ಪತ್ತೆಯಾಗಿದೆ" : "Invalid / Non-Leaf Image Detected"}
+                    </h3>
+                    <p className="text-xs text-rose-800 dark:text-rose-200 font-semibold leading-relaxed">
+                      {language === "kn" ? diagnosis.unrecognizedReasonKannada : diagnosis.unrecognizedReason}
+                    </p>
                   </div>
-                  <button
-                    onClick={() => speakDiagnosis("both")}
-                    className="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-[11px] flex items-center gap-1.5 shadow-sm transition-all cursor-pointer flex-shrink-0 self-start"
-                    title="Listen to error message in English and Kannada"
-                  >
-                    {isSpeaking ? (
-                      <>
-                        <VolumeX className="w-3.5 h-3.5 text-white" />
-                        <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="w-3.5 h-3.5 text-white" />
-                        <span>{language === "kn" ? "ಧ್ವನಿ (EN + ಕನ್ನಡ)" : "Voice (EN + ಕನ್ನಡ)"}</span>
-                      </>
-                    )}
-                  </button>
                 </div>
 
                 {/* Accuracy Guardrail Explanation */}
@@ -865,58 +809,25 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Voice Language Selector (EN / ಕನ್ನಡ / Both) + Listen Button */}
-                    <div className="inline-flex items-center rounded-full bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 p-0.5 shadow-sm">
-                      {(["both", "en", "kn"] as const).map((m) => (
-                        <button
-                          key={m}
-                          onClick={() => {
-                            setVoiceMode(m);
-                            if (isSpeaking) speakDiagnosis(m);
-                          }}
-                          className={`px-2 py-1 rounded-full text-[10px] font-extrabold transition-all cursor-pointer ${
-                            voiceMode === m
-                              ? "bg-emerald-600 text-white"
-                              : "text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950"
-                          }`}
-                          title={
-                            m === "both"
-                              ? "Read aloud in both English and Kannada"
-                              : m === "en"
-                                ? "Read aloud in English"
-                                : "Read aloud in Kannada"
-                          }
-                        >
-                          {m === "both" ? "EN+ಕನ್ನಡ" : m === "en" ? "EN" : "ಕನ್ನಡ"}
-                        </button>
-                      ))}
-                      <button
-                        onClick={() => speakDiagnosis()}
-                        className="ml-1 px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer"
-                        title={language === "kn" ? "ರೋಗ ಮಾಹಿತಿ ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ" : "Listen to diagnosis in English & Kannada"}
-                      >
-                        {isSpeaking ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5 text-white" />
-                            <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5 text-white" />
-                            <span>
-                              {voiceMode === "both"
-                                ? language === "kn"
-                                  ? "ಧ್ವನಿ ಆಲಿಸಿ (EN+ಕನ್ನಡ)"
-                                  : "Listen (EN+ಕನ್ನಡ)"
-                                : voiceMode === "kn"
-                                  ? "ಕನ್ನಡ ಆಲಿಸಿ"
-                                  : "Listen EN"}
-                            </span>
-                          </>
-                        )}
-                      </button>
-                    </div>
+                  <div className="flex items-center gap-2">
+                    {/* Audio TTS Advisory Button */}
+                    <button
+                      onClick={speakDiagnosis}
+                      className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                      title={language === "kn" ? "ರೋಗ ಮಾಹಿತಿ ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ" : "Listen to diagnosis via audio"}
+                    >
+                      {isSpeaking ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5 text-white" />
+                          <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5 text-white" />
+                          <span>{language === "kn" ? "ಮಾಹಿತಿ ಆಲಿಸಿ" : "Listen Audio"}</span>
+                        </>
+                      )}
+                    </button>
 
                     <span className="px-2.5 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-900 dark:text-indigo-200 border border-indigo-300 dark:border-indigo-700 font-extrabold text-[11px] flex items-center gap-1 shadow-sm">
                       <Sparkles className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />

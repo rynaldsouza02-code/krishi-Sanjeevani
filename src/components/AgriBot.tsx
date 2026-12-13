@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Bot, Send, User, Globe, ArrowRight, Volume2, VolumeX } from "lucide-react";
-import { speakSegments, splitBilingualText, stopSpeaking } from "@/lib/speech";
+import { Bot, Send, User, Globe, ArrowRight } from "lucide-react";
 
 interface Message {
   id: string;
@@ -20,32 +19,11 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
   const [inputMsg, setInputMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [userApiKey, setUserApiKey] = useState("");
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
   useEffect(() => {
     const savedKey = localStorage.getItem("agri-gemini-key");
     if (savedKey) setUserApiKey(savedKey);
-    return () => {
-      stopSpeaking();
-    };
   }, []);
-
-  const handleToggleSpeak = (msg: Message) => {
-    if (speakingMsgId === msg.id) {
-      stopSpeaking();
-      setSpeakingMsgId(null);
-      return;
-    }
-    const segments = splitBilingualText(msg.text, language);
-    if (segments.length === 0) return;
-
-    speakSegments(segments, {
-      rate: 0.95,
-      onStart: () => setSpeakingMsgId(msg.id),
-      onEnd: () => setSpeakingMsgId(null),
-      onError: () => setSpeakingMsgId(null),
-    });
-  };
 
   const handleSaveApiKey = (key: string) => {
     setUserApiKey(key);
@@ -290,28 +268,7 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 px-1">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{m.timestamp}</span>
-                  {m.sender === "bot" && (
-                    <button
-                      onClick={() => handleToggleSpeak(m)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition-colors cursor-pointer"
-                      title={language === "kn" ? "ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ (English / ಕನ್ನಡ)" : "Read aloud (English / ಕನ್ನಡ)"}
-                    >
-                      {speakingMsgId === m.id ? (
-                        <>
-                          <VolumeX className="w-3 h-3" />
-                          <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3" />
-                          <span>{language === "kn" ? "ಧ್ವನಿ ಆಲಿಸಿ" : "Read Voice"}</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block px-1">{m.timestamp}</span>
               </div>
 
               {m.sender === "user" && (
