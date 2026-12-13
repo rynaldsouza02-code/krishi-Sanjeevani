@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Bot, Send, User, Globe, ArrowRight, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
-import { speakAudioChunks, cancelSpeech } from "@/lib/kannada-phonetics";
+import { Bot, Send, User, Globe, ArrowRight } from "lucide-react";
 
 interface Message {
   id: string;
@@ -20,115 +19,11 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
   const [inputMsg, setInputMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const [userApiKey, setUserApiKey] = useState("");
-  const [isListening, setIsListening] = useState(false);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-  const recognitionRef = useRef<any>(null);
-  const speechSessionRef = useRef<number>(0);
 
   useEffect(() => {
     const savedKey = localStorage.getItem("agri-gemini-key");
     if (savedKey) setUserApiKey(savedKey);
-    return () => {
-      cancelSpeech(speechSessionRef);
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
-    };
   }, []);
-
-  // Restart speech or stop microphone cleanly when Navbar language toggles
-  useEffect(() => {
-    if (isListening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
-      setIsListening(false);
-    }
-    if (speakingMsgId) {
-      const activeMsg = messages.find((m) => m.id === speakingMsgId);
-      if (activeMsg) {
-        speakBotMessage(activeMsg, language);
-      }
-    }
-  }, [language]);
-
-  const speakBotMessage = (msg: Message, langOverride?: "en" | "kn") => {
-    const targetLang = langOverride || language;
-    if (speakingMsgId === msg.id && !langOverride) {
-      cancelSpeech(speechSessionRef);
-      setSpeakingMsgId(null);
-      return;
-    }
-
-    const lines = msg.text
-      .split(/\n+/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    speakAudioChunks({
-      chunks: lines.length > 0 ? lines : [msg.text],
-      language: targetLang,
-      sessionRef: speechSessionRef,
-      rate: 0.95,
-      onStart: () => setSpeakingMsgId(msg.id),
-      onEnd: () => setSpeakingMsgId(null),
-      onError: () => setSpeakingMsgId(null),
-    });
-  };
-
-  const toggleVoiceInput = () => {
-    if (typeof window === "undefined") return;
-    setVoiceError(null);
-
-    if (isListening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
-      setIsListening(false);
-      return;
-    }
-
-    const SpeechRec =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setVoiceError(
-        language === "kn"
-          ? "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ವಾಯ್ಸ್ ಇನ್‌ಪುಟ್ ಬೆಂಬಲಿತವಾಗಿಲ್ಲ (Chrome ಅಥವಾ Edge ಬಳಸಿ)."
-          : "Voice-to-text microphone is not supported in this browser. Please use Chrome or Edge."
-      );
-      return;
-    }
-
-    const recognition = new SpeechRec();
-    recognition.lang = language === "kn" ? "kn-IN" : "en-IN";
-    recognition.interimResults = true;
-    recognition.continuous = false;
-
-    recognition.onstart = () => setIsListening(true);
-    recognition.onresult = (event: any) => {
-      let transcript = "";
-      for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript;
-      }
-      setInputMsg(transcript.trim());
-    };
-    recognition.onerror = (event: any) => {
-      setIsListening(false);
-      if (event?.error !== "aborted") {
-        setVoiceError(
-          language === "kn"
-            ? "ಮೈಕ್ರೊಫೋನ್ ಅನುಮತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ ಅಥವಾ ಧ್ವನಿ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ."
-            : "Microphone access denied or speech not recognized. Please try again."
-        );
-      }
-    };
-    recognition.onend = () => setIsListening(false);
-
-    recognitionRef.current = recognition;
-    recognition.start();
-  };
 
   const handleSaveApiKey = (key: string) => {
     setUserApiKey(key);
@@ -373,28 +268,7 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 px-1">
-                  <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{m.timestamp}</span>
-                  {m.sender === "bot" && (
-                    <button
-                      onClick={() => speakBotMessage(m)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition-colors cursor-pointer"
-                      title={language === "kn" ? "ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ" : "Listen Audio"}
-                    >
-                      {speakingMsgId === m.id ? (
-                        <>
-                          <VolumeX className="w-3 h-3" />
-                          <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3" />
-                          <span>{language === "kn" ? "ಮಾಹಿತಿ ಆಲಿಸಿ" : "Listen Audio"}</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block px-1">{m.timestamp}</span>
               </div>
 
               {m.sender === "user" && (
@@ -420,42 +294,11 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Voice Input Status / Error Banner */}
-        {(isListening || voiceError) && (
-          <div className={`px-4 py-1.5 text-[11px] font-bold border-t ${
-            isListening
-              ? "bg-emerald-50 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-              : "bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800"
-          }`}>
-            {isListening
-              ? language === "kn"
-                ? "🎙️ ಕನ್ನಡ ಧ್ವನಿ ಆಲಿಸಲಾಗುತ್ತಿದೆ... ಮಾತನಾಡಿ"
-                : "🎙️ Listening in English... Speak your question"
-              : voiceError}
-          </div>
-        )}
-
         {/* Bottom Input Area */}
         <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleVoiceInput}
-            className={`p-2.5 rounded-xl border font-bold text-xs flex items-center justify-center transition-all cursor-pointer ${
-              isListening
-                ? "bg-rose-600 border-rose-600 text-white animate-pulse shadow-md"
-                : "bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200"
-            }`}
-            title={
-              language === "kn"
-                ? "ಕನ್ನಡ ಧ್ವನಿ ಟೈಪಿಂಗ್ (Speech-to-Text)"
-                : "English Voice Input (Speech-to-Text)"
-            }
-          >
-            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-agri-600 dark:text-agri-400" />}
-          </button>
           <input
             type="text"
-            placeholder={language === "kn" ? "ನಿಮ್ಮ ಕೃಷಿ ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಿ ಅಥವಾ ಮೈಕ್ ಒತ್ತಿ..." : "Ask your agricultural question or tap mic..."}
+            placeholder={language === "kn" ? "ನಿಮ್ಮ ಕೃಷಿ ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಿ..." : "Ask your agricultural question here..."}
             value={inputMsg}
             onChange={(e) => setInputMsg(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSend()}
