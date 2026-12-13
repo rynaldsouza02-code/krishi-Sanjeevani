@@ -384,7 +384,12 @@ class GeminiLeafDiseaseDetector:
     """
 
     def __init__(self, api_key: Optional[str] = None):
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        self.api_key = (
+            api_key
+            or os.getenv("GEMINI_IMAGE_API_KEY")
+            or os.getenv("GEMINI_API_KEY")
+            or os.getenv("GOOGLE_API_KEY")
+        )
         self.convnext_v2 = ConvNeXtV2LeafScanner()
         if not self.api_key:
             print("[INFO] Running Meta AI ConvNeXt-V2 (FCMAE + GRN) Leaf Scanning Engine.")
@@ -432,7 +437,7 @@ class GeminiLeafDiseaseDetector:
                     img_bytes = buffer.getvalue()
 
                     response = client.models.generate_content(
-                        model="gemini-1.5-flash",
+                        model="gemini-3.5-flash-lite",
                         contents=[
                             types.Part.from_bytes(data=img_bytes, mime_type="image/jpeg"),
                             SYSTEM_PROMPT
@@ -448,7 +453,7 @@ class GeminiLeafDiseaseDetector:
             if HAS_LEGACY_GENAI_SDK:
                 try:
                     legacy_genai.configure(api_key=self.api_key)
-                    model = legacy_genai.GenerativeModel("gemini-1.5-flash")
+                    model = legacy_genai.GenerativeModel("gemini-3.5-flash-lite")
                     response = model.generate_content([SYSTEM_PROMPT, img])
                     text = response.text or ""
                     parsed = self._parse_json_response(text)

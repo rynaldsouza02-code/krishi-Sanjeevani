@@ -483,8 +483,8 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
 
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
               {language === "kn"
-                ? "ಜೆಮಿನಿ 1.5 ಫ್ಲ್ಯಾಶ್ ಕ್ಲೌಡ್ ವಿಷನ್ ಎಐ ಬಳಸಲು ನಿಮ್ಮ ಉಚಿತ API ಕೀಲಿಯನ್ನು ಇಲ್ಲಿ ನಮೂದಿಸಿ. ಕೀ ಇಲ್ಲದಿದ್ದರೂ ಸಹ ನಮ್ಮ ಸ್ಥಳೀಯ ಕಂಪ್ಯೂಟರ್ ವಿಷನ್ ಎಂಜಿನ್ ಸಂಪೂರ್ಣವಾಗಿ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತದೆ."
-                : "Enter your Google Gemini API key to activate live Gemini 1.5/2.5 Flash multimodal vision. If left blank, our high-precision local Computer Vision engine runs free offline."}
+                ? "ಜೆಮಿನಿ 3.5 ಫ್ಲ್ಯಾಶ್ ಲೈಟ್ ಕ್ಲೌಡ್ ವಿಷನ್ ಎಐ ಬಳಸಲು ನಿಮ್ಮ API ಕೀಲಿಯನ್ನು ಇಲ್ಲಿ ನಮೂದಿಸಿ (ಕೇವಲ ಎಲೆ ಚಿತ್ರ ವಿಶ್ಲೇಷಣೆಗೆ ಮಾತ್ರ). ಕೀ ಇಲ್ಲದಿದ್ದರೂ ಸರ್ವರ್ ಕೀ ಮತ್ತು ConvNeXt-V2 ಎಂಜಿನ್ ಕಾರ್ಯನಿರ್ವಹಿಸುತ್ತದೆ."
+                : "Enter a Google Gemini Vision API key to override the default server image-processing key (used only for leaf image scanning)."}
             </p>
 
             <div className="space-y-1.5">
@@ -495,7 +495,7 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
                 type="password"
                 value={tempApiKey}
                 onChange={(e) => setTempApiKey(e.target.value)}
-                placeholder="AIzaSy..."
+                placeholder="AQ.Ab8... or AIzaSy..."
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-agri-500 font-mono"
               />
             </div>

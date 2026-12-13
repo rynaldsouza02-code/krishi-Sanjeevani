@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import fs from "fs";
+import path from "path";
 import { diagnoseLeafDisease, DiseaseDiagnosisOutput, StructuredPathologyReport } from "@/lib/ml-engine";
 import { DISEASE_DATABASE, PlantDisease } from "@/data/disease-database";
 import { validateBase64FoliageServer } from "@/lib/foliage-validator";
@@ -78,7 +80,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    const apiKey =
+      customApiKey ||
+      process.env.GEMINI_IMAGE_API_KEY ||
+      process.env.GEMINI_API_KEY ||
+      process.env.NEXT_PUBLIC_GEMINI_API_KEY;
 
     let targetBase64 = imageBase64;
     let mimeType = "image/jpeg";
@@ -122,41 +128,60 @@ export async function POST(req: NextRequest) {
         } catch (fetchErr) {
           console.error("Failed to fetch image URL:", fetchErr);
         }
+      } else if (targetBase64.startsWith("/")) {
+        try {
+          const safeRel = targetBase64.replace(/^\/+/, "");
+          const publicDir = path.join(process.cwd(), "public");
+          const localPath = path.resolve(publicDir, safeRel);
+          if (localPath.startsWith(publicDir) && fs.existsSync(localPath)) {
+            base64Data = fs.readFileSync(localPath).toString("base64");
+            mimeType = localPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+          }
+        } catch (fsErr) {
+          console.error("Failed to read local sample image:", fsErr);
+        }
       }
     }
 
     // Call Gemini Vision API when apiKey and base64Data are available
     if (apiKey && base64Data) {
-      try {
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    {
-                      inline_data: {
-                        mime_type: mimeType,
-                        data: base64Data
-                      }
-                    },
-                    { text: EXPERT_PATHOLOGY_PROMPT }
-                  ]
+      const visionModels = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"];
+      for (const modelName of visionModels) {
+        try {
+          const geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        inline_data: {
+                          mime_type: mimeType,
+                          data: base64Data
+                        }
+                      },
+                      { text: EXPERT_PATHOLOGY_PROMPT }
+                    ]
+                  }
+                ],
+                generationConfig: {
+                  temperature: 0.1,
+                  maxOutputTokens: 1200
                 }
-              ],
-              generationConfig: {
-                temperature: 0.1,
-                maxOutputTokens: 1200
-              }
-            })
-          }
-        );
+              })
+            }
+          );
 
-        if (geminiRes.ok) {
+          if (!geminiRes.ok) {
+            const errBody = await geminiRes.text();
+            console.warn(`Gemini Vision (${modelName}) HTTP ${geminiRes.status}:`, errBody.slice(0, 200));
+            continue;
+          }
+
           const geminiData = await geminiRes.json();
           const textResponse = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
 
@@ -176,7 +201,7 @@ export async function POST(req: NextRequest) {
                 unrecognizedReason: rejReason,
                 unrecognizedReasonKannada: parsed.unrecognizedReasonKannada || "ಫೋಟೋದಲ್ಲಿ ಪ್ರಾಣಿ, ವ್ಯಕ್ತಿಯ ಮುಖ ಅಥವಾ ಎಲೆಯಲ್ಲದ ವಸ್ತು ಕಂಡುಬಂದಿದೆ. ದಯವಿಟ್ಟು ಸಸ್ಯದ ಎಲೆಯ ಸ್ಪಷ್ಟ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
                 isAiPowered: true,
-                aiEngine: "Google Gemini 1.5 Flash Vision AI"
+                aiEngine: `ConvNeXt-V2 + ${modelName} Vision AI`
               });
             }
 
@@ -284,15 +309,15 @@ export async function POST(req: NextRequest) {
               },
               isValidLeaf: true,
               isAiPowered: true,
-              aiEngine: "ConvNeXt-V2 (GRN + FCMAE) + Gemini Vision AI",
+              aiEngine: `ConvNeXt-V2 + ${modelName} Vision AI`,
               structuredReport
             };
 
             return NextResponse.json(responseData);
           }
+        } catch (geminiError) {
+          console.warn(`Gemini Vision (${modelName}) error, trying fallback:`, geminiError);
         }
-      } catch (geminiError) {
-        console.warn("Gemini Vision AI error, seamlessly falling back to ConvNeXt-V2 engine:", geminiError);
       }
     }
 

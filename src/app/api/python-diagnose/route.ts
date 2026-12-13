@@ -18,7 +18,12 @@ export async function POST(req: NextRequest) {
   try {
     const { imageBase64, sampleId, language, customApiKey } = await req.json();
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || "";
+    const apiKey =
+      customApiKey ||
+      process.env.GEMINI_IMAGE_API_KEY ||
+      process.env.GEMINI_API_KEY ||
+      process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+      "";
 
     let imageBuffer: Buffer | null = null;
 
