@@ -37,9 +37,31 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
   const [diagnosis, setDiagnosis] = useState<(DiseaseDiagnosisOutput & { isAiPowered?: boolean; aiEngine?: string }) | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const audioSessionRef = useRef<number>(0);
+
+  const stopAudioPlayback = () => {
+    audioSessionRef.current += 1;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.src = "";
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsLoadingAudio(false);
+    setIsSpeaking(false);
+  };
 
   // Load custom Gemini API key from localStorage on mount
   useEffect(() => {
@@ -57,7 +79,17 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     if (selectedSampleId && !customImage && !diagnosis) {
       handleScan(selectedSampleId);
     }
+    return () => {
+      stopAudioPlayback();
+    };
   }, []);
+
+  // Automatically switch voice playback language when Navbar language button toggles
+  useEffect(() => {
+    if (isSpeaking || isLoadingAudio) {
+      speakDiagnosis(language);
+    }
+  }, [language]);
 
   const saveApiKey = () => {
     const trimmed = tempApiKey.trim();
@@ -101,11 +133,8 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     setIsScanning(true);
     setDiagnosis(null);
 
-    // Stop ongoing speech synthesis
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-    }
+    // Stop ongoing speech/audio playback
+    stopAudioPlayback();
 
     // Client-side Canvas Foliage Feature Extraction & Validation
     let clientValidation: FoliageValidationResult = {
@@ -336,13 +365,12 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     handleScan(DISEASE_DATABASE[0].id, undefined, null);
   };
 
-  // Text-to-Speech audio advisory in Kannada or English
-  const speakDiagnosis = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  // Neural Text-to-Speech via /api/tts (real Kannada voice when language==="kn", English when "en")
+  const speakDiagnosis = async (langOverride?: "en" | "kn") => {
+    const targetLang = langOverride || language;
 
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+    if ((isSpeaking || isLoadingAudio) && !langOverride) {
+      stopAudioPlayback();
       return;
     }
 
@@ -351,7 +379,7 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
     const d = diagnosis.disease;
     let textToSpeak = "";
 
-    if (language === "kn") {
+    if (targetLang === "kn") {
       const plant = diagnosis.detectedPlantKannada || d.cropKannadaName || d.cropName;
       const diseaseName = diagnosis.detectedDiseaseKannada || d.kannadaName || d.diseaseName;
       const organic = (d.organicTreatmentKannada || d.organicTreatment)[0] || "";
@@ -367,15 +395,79 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
       textToSpeak = `Identified Crop: ${plant}. Detected Disease: ${diseaseName}. Diagnostic Confidence: ${diagnosis.simulatedConfidence} percent. Recommended organic treatment: ${organic}. Chemical control: ${chemical}.`;
     }
 
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.lang = language === "kn" ? "kn-IN" : "en-IN";
-    utterance.rate = 0.95;
+    stopAudioPlayback();
+    const sessionId = audioSessionRef.current;
+    setIsLoadingAudio(true);
 
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: textToSpeak,
+          language: targetLang,
+          customApiKey: userGeminiKey,
+        }),
+      });
 
-    setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
+      if (sessionId !== audioSessionRef.current) return;
+
+      if (res.ok) {
+        const blob = await res.blob();
+        if (sessionId !== audioSessionRef.current) return;
+
+        const objectUrl = URL.createObjectURL(blob);
+        audioUrlRef.current = objectUrl;
+        const audio = new Audio(objectUrl);
+        audioRef.current = audio;
+
+        audio.onended = () => {
+          if (sessionId === audioSessionRef.current) {
+            stopAudioPlayback();
+          }
+        };
+        audio.onerror = () => {
+          if (sessionId === audioSessionRef.current) {
+            stopAudioPlayback();
+          }
+        };
+
+        setIsLoadingAudio(false);
+        setIsSpeaking(true);
+        await audio.play();
+        return;
+      }
+    } catch (err) {
+      console.warn("Neural TTS fetch error, checking native browser voice:", err);
+    }
+
+    if (sessionId !== audioSessionRef.current) return;
+    setIsLoadingAudio(false);
+
+    // Offline browser speech fallback: strictly match native Kannada voice for "kn" (never English voice)
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      const voices = window.speechSynthesis.getVoices();
+      const nativeVoice =
+        targetLang === "kn"
+          ? voices.find((v) => v.lang.toLowerCase().startsWith("kn") || v.name.toLowerCase().includes("kannada"))
+          : voices.find((v) => v.lang.toLowerCase().startsWith("en-in")) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+
+      if (targetLang === "kn" && !nativeVoice) {
+        setIsSpeaking(false);
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(textToSpeak);
+      utterance.lang = targetLang === "kn" ? "kn-IN" : "en-IN";
+      if (nativeVoice) utterance.voice = nativeVoice;
+      utterance.rate = 0.95;
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
+
+      setIsSpeaking(true);
+      window.speechSynthesis.speak(utterance);
+    }
   };
 
   const activeDisease = diagnosis?.disease;
@@ -812,11 +904,16 @@ export const DiseaseDetector: React.FC<DiseaseDetectorProps> = ({ language }) =>
                   <div className="flex items-center gap-2">
                     {/* Audio TTS Advisory Button */}
                     <button
-                      onClick={speakDiagnosis}
+                      onClick={() => speakDiagnosis()}
                       className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
                       title={language === "kn" ? "ರೋಗ ಮಾಹಿತಿ ಧ್ವನಿಯಲ್ಲಿ ಆಲಿಸಿ" : "Listen to diagnosis via audio"}
                     >
-                      {isSpeaking ? (
+                      {isLoadingAudio ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 text-white animate-spin" />
+                          <span>{language === "kn" ? "ಧ್ವನಿ ತಯಾರಾಗುತ್ತಿದೆ..." : "Loading Audio..."}</span>
+                        </>
+                      ) : isSpeaking ? (
                         <>
                           <VolumeX className="w-3.5 h-3.5 text-white" />
                           <span>{language === "kn" ? "ನಿಲ್ಲಿಸಿ" : "Stop"}</span>
