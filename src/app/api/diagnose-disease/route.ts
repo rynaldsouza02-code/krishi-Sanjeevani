@@ -59,6 +59,15 @@ Return ONLY a valid JSON object matching this exact schema. Do not prefix or wra
     "preventive_cultural_practices": [
       "Irrigation adjustment, spacing, crop rotation, soil drainage guidelines"
     ]
+  },
+  "kannada_translation": {
+    "crop_name_kn": "Kannada crop name (e.g., ಟೊಮ್ಯಾಟೊ, ಭತ್ತ, ರಾಗಿ, ಅಡಿಕೆ)",
+    "disease_name_kn": "Kannada disease/condition name",
+    "symptoms_kn": ["Kannada translation of observable symptoms"],
+    "immediate_action_kn": "Kannada translation of immediate action",
+    "biological_organic_kn": ["Kannada translation of biological/organic treatments"],
+    "chemical_control_kn": ["Kannada translation of chemical controls"],
+    "preventive_cultural_practices_kn": ["Kannada translation of preventive practices"]
   }
 }`;
 
@@ -260,26 +269,27 @@ export async function POST(req: NextRequest) {
               }
             };
 
+            const kn = parsed.kannada_translation || {};
             const customDiseaseObj: PlantDisease = {
               ...matchedSample,
               id: `gemini-${Date.now()}`,
               cropName: commonName,
-              cropKannadaName: parsed.detectedPlantKannada || matchedSample.cropKannadaName,
+              cropKannadaName: kn.crop_name_kn || parsed.detectedPlantKannada || matchedSample.cropKannadaName,
               diseaseName: primaryDiagnosis,
-              kannadaName: parsed.detectedDiseaseKannada || matchedSample.kannadaName,
+              kannadaName: kn.disease_name_kn || parsed.detectedDiseaseKannada || matchedSample.kannadaName,
               scientificName: pathogenOrCause,
               confidence: confidencePct,
               severity: uiSeverity,
               symptoms: symptomsList,
-              symptomsKannada: toArray(parsed.symptomsKannada, matchedSample.symptomsKannada),
+              symptomsKannada: toArray(kn.symptoms_kn || parsed.symptomsKannada, matchedSample.symptomsKannada),
               favorableConditions: immediateAction,
-              favorableConditionsKannada: parsed.causeKannada || matchedSample.favorableConditionsKannada,
+              favorableConditionsKannada: kn.immediate_action_kn || parsed.causeKannada || matchedSample.favorableConditionsKannada,
               organicTreatment: organicList,
-              organicTreatmentKannada: toArray(parsed.organicTreatmentKannada, matchedSample.organicTreatmentKannada),
+              organicTreatmentKannada: toArray(kn.biological_organic_kn || parsed.organicTreatmentKannada, matchedSample.organicTreatmentKannada),
               chemicalTreatment: chemicalList,
-              chemicalTreatmentKannada: toArray(parsed.chemicalTreatmentKannada, matchedSample.chemicalTreatmentKannada),
+              chemicalTreatmentKannada: toArray(kn.chemical_control_kn || parsed.chemicalTreatmentKannada, matchedSample.chemicalTreatmentKannada),
               prevention: preventiveList,
-              preventionKannada: toArray(parsed.preventiveMeasuresKannada, matchedSample.preventionKannada),
+              preventionKannada: toArray(kn.preventive_cultural_practices_kn || parsed.preventiveMeasuresKannada, matchedSample.preventionKannada),
             };
 
             const otherSample = DISEASE_DATABASE.find(d => d.id !== matchedSample.id) || DISEASE_DATABASE[1];
@@ -289,9 +299,9 @@ export async function POST(req: NextRequest) {
               ...structuredReport,
               disease: customDiseaseObj,
               detectedPlantName: commonName,
-              detectedPlantKannada: parsed.detectedPlantKannada || customDiseaseObj.cropKannadaName,
+              detectedPlantKannada: kn.crop_name_kn || parsed.detectedPlantKannada || customDiseaseObj.cropKannadaName,
               detectedDiseaseName: primaryDiagnosis,
-              detectedDiseaseKannada: parsed.detectedDiseaseKannada || customDiseaseObj.kannadaName,
+              detectedDiseaseKannada: kn.disease_name_kn || parsed.detectedDiseaseKannada || customDiseaseObj.kannadaName,
               scientificName: pathogenOrCause,
               simulatedConfidence: confidencePct,
               allPossibilities: [
