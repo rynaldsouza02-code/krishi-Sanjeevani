@@ -194,7 +194,7 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
         </div>
 
         <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 font-bold">
-          🤖 Gemini LLM Knowledge Engine
+          🤖 OpenRouter / Gemini AI Engine
         </span>
       </div>
 
@@ -216,10 +216,10 @@ export const AgriBot: React.FC<AgriBotProps> = ({ language }) => {
           <div className="flex items-center gap-2">
             <input
               type="password"
-              placeholder="Gemini API Key (Optional)..."
+              placeholder="OpenRouter / Gemini Key (Optional)..."
               value={userApiKey}
               onChange={(e) => handleSaveApiKey(e.target.value)}
-              className="px-2.5 py-1 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-agri-500 w-44"
+              className="px-2.5 py-1 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-agri-500 w-48"
             />
             <div className="text-xs text-slate-600 dark:text-slate-300 font-bold flex items-center gap-1">
               <Globe className="w-3.5 h-3.5" />

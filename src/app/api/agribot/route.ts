@@ -4,8 +4,10 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   return NextResponse.json({ 
-    status: "AgriBot Gemini LLM Engine is active", 
+    status: "AgriBot OpenRouter & Gemini LLM Engine is active", 
     endpoint: "/api/agribot",
+    hasOpenRouterKey: Boolean(process.env.OPENROUTER_API_KEY),
+    hasGeminiKey: Boolean(process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY),
     supportedLanguages: ["en", "kn"] 
   });
 }
@@ -25,22 +27,78 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const apiKey = customApiKey || process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    const trimmedCustomKey = typeof customApiKey === "string" ? customApiKey.trim() : "";
+    const openRouterKey =
+      (trimmedCustomKey.startsWith("sk-or-") ? trimmedCustomKey : "") ||
+      process.env.OPENROUTER_API_KEY ||
+      "";
+    const geminiKey =
+      (trimmedCustomKey && !trimmedCustomKey.startsWith("sk-or-") ? trimmedCustomKey : "") ||
+      process.env.GEMINI_API_KEY ||
+      process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+      "";
 
-    // -------------------------------------------------------------
-    // Live Gemini LLM API Call (if GEMINI_API_KEY is available)
-    // -------------------------------------------------------------
-    if (apiKey) {
-      try {
-        const systemPrompt = `You are AgriBot, an expert AI Agricultural Specialist and Precision Farming Advisor for Karnataka farmers.
+    const systemPrompt = `You are AgriBot, an expert AI Agricultural Specialist and Precision Farming Advisor for Karnataka farmers.
 You provide precise, direct, intelligent, and actionable answers to any question asked.
 Respond directly in the requested language (${language === "kn" ? "Kannada (ಕನ್ನಡ)" : "English"}).
 If the user asks about crop diseases, fertilizers, farming tools, weather, APMC market rates, or government schemes, give detailed, step-by-step guidance.
 If the user asks a general question, answer clearly, directly, and helpful without meta fluff or repeating template headers.
-Keep responses well-formatted with markdown bullet points, bold titles, and clear recommendations.`;
+Keep responses well-formatted with numbered steps or markdown bullet points, bold titles, and clear recommendations.`;
 
+    // -------------------------------------------------------------
+    // 1. Live OpenRouter LLM API Call (if OPENROUTER_API_KEY or sk-or-* key is available)
+    // -------------------------------------------------------------
+    if (openRouterKey) {
+      try {
+        const modelId = process.env.OPENROUTER_MODEL || "openrouter/auto";
+        const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${openRouterKey}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://krishi-sanjeevani.vercel.app",
+            "X-Title": "Krishi Samvardhi AgriBot"
+          },
+          body: JSON.stringify({
+            model: modelId,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userText }
+            ],
+            temperature: 0.3,
+            max_tokens: 800
+          })
+        });
+
+        if (orRes.ok) {
+          const orData = await orRes.json();
+          const generatedText = orData?.choices?.[0]?.message?.content;
+
+          if (generatedText) {
+            return NextResponse.json({
+              reply: generatedText,
+              language: language || "en",
+              engine: `OpenRouter AI (${orData?.model || modelId})`,
+              timestamp: new Date().toISOString(),
+              recommendedActions: generateRecommendedActions(userText, language)
+            });
+          }
+        } else {
+          const errText = await orRes.text();
+          console.warn("OpenRouter API non-OK response:", orRes.status, errText);
+        }
+      } catch (orErr) {
+        console.warn("OpenRouter API call error:", orErr);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 2. Live Gemini LLM API Call (if GEMINI_API_KEY is available)
+    // -------------------------------------------------------------
+    if (geminiKey) {
+      try {
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -144,7 +202,7 @@ Keep responses well-formatted with markdown bullet points, bold titles, and clea
     return NextResponse.json({
       reply,
       language: language || "en",
-      engine: apiKey ? "Google Gemini 1.5 Flash AI" : "AgriBot Gemini Knowledge Engine",
+      engine: openRouterKey ? "OpenRouter AI" : geminiKey ? "Google Gemini 1.5 Flash AI" : "AgriBot Knowledge Engine",
       timestamp: new Date().toISOString(),
       recommendedActions: actions
     });
