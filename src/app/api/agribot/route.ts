@@ -49,46 +49,57 @@ Keep responses well-formatted with numbered steps or markdown bullet points, bol
     // 1. Live OpenRouter LLM API Call (if OPENROUTER_API_KEY or sk-or-* key is available)
     // -------------------------------------------------------------
     if (openRouterKey) {
-      try {
-        const modelId = process.env.OPENROUTER_MODEL || "openrouter/auto";
-        const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${openRouterKey}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://krishi-sanjeevani.vercel.app",
-            "X-Title": "Krishi Samvardhi AgriBot"
-          },
-          body: JSON.stringify({
-            model: modelId,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: userText }
-            ],
-            temperature: 0.3,
-            max_tokens: 800
-          })
-        });
+      const siteReferer =
+        req.headers.get("origin") ||
+        process.env.NEXT_PUBLIC_SITE_URL ||
+        "http://localhost:3000";
+      const primaryModel = process.env.OPENROUTER_MODEL || "openai/gpt-4o";
+      const candidateModels =
+        primaryModel === "openrouter/auto"
+          ? ["openrouter/auto"]
+          : [primaryModel, "openrouter/auto"];
 
-        if (orRes.ok) {
-          const orData = await orRes.json();
-          const generatedText = orData?.choices?.[0]?.message?.content;
+      for (const modelId of candidateModels) {
+        try {
+          const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${openRouterKey}`,
+              "HTTP-Referer": siteReferer,
+              "X-Title": "Krishi Samvardhi AgriBot",
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model: modelId,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: userText }
+              ],
+              temperature: 0.3,
+              max_tokens: 800
+            })
+          });
 
-          if (generatedText) {
-            return NextResponse.json({
-              reply: generatedText,
-              language: language || "en",
-              engine: `OpenRouter AI (${orData?.model || modelId})`,
-              timestamp: new Date().toISOString(),
-              recommendedActions: generateRecommendedActions(userText, language)
-            });
+          if (orRes.ok) {
+            const orData = await orRes.json();
+            const generatedText = orData?.choices?.[0]?.message?.content;
+
+            if (generatedText) {
+              return NextResponse.json({
+                reply: generatedText,
+                language: language || "en",
+                engine: `OpenRouter AI (${orData?.model || modelId})`,
+                timestamp: new Date().toISOString(),
+                recommendedActions: generateRecommendedActions(userText, language)
+              });
+            }
+          } else {
+            const errText = await orRes.text();
+            console.warn(`OpenRouter API (${modelId}) non-OK response:`, orRes.status, errText);
           }
-        } else {
-          const errText = await orRes.text();
-          console.warn("OpenRouter API non-OK response:", orRes.status, errText);
+        } catch (orErr) {
+          console.warn(`OpenRouter API (${modelId}) call error:`, orErr);
         }
-      } catch (orErr) {
-        console.warn("OpenRouter API call error:", orErr);
       }
     }
 
