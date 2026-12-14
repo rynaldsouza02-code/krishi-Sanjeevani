@@ -60,9 +60,9 @@ export const Footer: React.FC<FooterProps> = ({ language = "en" }) => {
         </div>
 
         <div className="border-t border-slate-200 dark:border-slate-800/80 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-          <p>© 2026 ಕೃಷಿಸಂವರ್ಧಿ (Krishi Samvardhi) • Built By Rynal D Souza. All rights reserved.</p>
+          <p>© 2026 ಕೃಷಿಸಂವರ್ಧಿ (Krishi Samvardhi) • Built By Rynal D Souza and Apeksha D Poojary. All rights reserved.</p>
           <div className="flex items-center gap-2">
-            <span>Built By Rynal D Souza. All rights reserved.</span>
+            <span>Built By Rynal D Souza and Apeksha D Poojary. All rights reserved.</span>
           </div>
         </div>
 
